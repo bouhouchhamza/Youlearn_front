@@ -37,7 +37,7 @@ export default function CoursesPage({ api }) {
   }
   async function save(values, id) {
     if (busy) return;
-    if (Object.values(values).some((value) => !value) || !['beginner', 'intermediate', 'advanced'].includes(values.level)) {
+    if (!['title', 'description', 'category', 'level'].every((key) => values[key]) || !['beginner', 'intermediate', 'advanced'].includes(values.level)) {
       setSuccess(''); setError('Tous les champs du cours sont obligatoires.'); return;
     }
     begin();

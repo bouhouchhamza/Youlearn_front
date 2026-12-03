@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import ErrorBanner from '../components/ErrorBanner';
 
 export default function LoginPage({ onLogin, notice }) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -12,7 +15,19 @@ export default function LoginPage({ onLogin, notice }) {
     if (!email.trim() || !password.trim()) { setError('Tous les champs sont obligatoires.'); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError('Adresse email invalide.'); return; }
     setLoading(true); setError('');
-    try { await onLogin({ email: email.trim(), password }); }
+    try {
+      const profile = await onLogin({ email: email.trim(), password });
+      const from = location.state?.from;
+      const requestedPath = typeof from === 'string'
+        ? from
+        : from?.pathname
+          ? `${from.pathname}${from.search || ''}${from.hash || ''}`
+          : '';
+      const destination = requestedPath.startsWith('/') && !requestedPath.startsWith('//')
+        ? requestedPath
+        : profile?.role === 'trainer' ? '/trainer/courses' : '/dashboard';
+      navigate(destination, { replace: true });
+    }
     catch (failure) { setError(failure.message); }
     finally { setLoading(false); }
   }

@@ -5,3 +5,14 @@ export default function ConfirmDialog({ course, busy, onConfirm, onCancel }) {
     <div className="actions"><button disabled={busy} onClick={onCancel} autoFocus>Annuler</button><button className="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Dépublication…' : 'Confirmer la dépublication'}</button></div>
   </dialog>;
 }
+
+
+
+
+
+
+
+
+
+
+

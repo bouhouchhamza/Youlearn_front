@@ -3,6 +3,7 @@ export default function CourseForm({ course, onSave, onCancel, busy }) {
   const [values, setValues] = useState({
     title: course?.title || '', description: course?.description || '',
     category: course?.category || '', level: course?.level || 'beginner',
+    prerequisites: Array.isArray(course?.prerequisites) ? course.prerequisites.join(', ') : '',
   });
   function change(event) {
     setValues((current) => ({ ...current, [event.target.name]: event.target.value }));
@@ -18,6 +19,7 @@ export default function CourseForm({ course, onSave, onCancel, busy }) {
       <fieldset disabled={busy}>
         <label htmlFor="course-title">Titre</label><input id="course-title" name="title" required pattern=".*\S.*" value={values.title} onChange={change} />
         <label htmlFor="course-description">Description</label><textarea id="course-description" name="description" required value={values.description} onChange={change} rows={4} />
+        <label htmlFor="course-prerequisites">Prérequis (séparés par des virgules)</label><input id="course-prerequisites" name="prerequisites" value={values.prerequisites} onChange={change} />
         <div className="form-grid"><div><label htmlFor="course-category">Catégorie</label><input id="course-category" name="category" required pattern=".*\S.*" value={values.category} onChange={change} /></div>
           <div><label htmlFor="course-level">Niveau</label><select id="course-level" name="level" value={values.level} onChange={change}>
             <option value="beginner">Débutant</option><option value="intermediate">Intermédiaire</option><option value="advanced">Avancé</option>
