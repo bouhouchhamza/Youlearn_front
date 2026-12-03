@@ -1,18 +1,23 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import App from '../src/App';
+import AuthProvider from '../src/context/AuthProvider';
 
 const course = { _id: 'course-1', title: 'React', description: 'Les bases', category: 'Web', level: 'beginner', status: 'published' };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => vi.unstubAllGlobals());
 
 async function login(role = 'admin') {
-  const fetch = vi.fn().mockResolvedValueOnce(json({ token: 'test-token' }))
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({ token: 'test-token' }))
     .mockResolvedValueOnce(json({ fullName: 'Compte test', email: 'test@example.invalid', role, status: true }));
+  if (role === 'learner') fetch.mockResolvedValueOnce(json({ data: [] }));
+  if (role === 'trainer') fetch.mockResolvedValueOnce(json({ data: [] }));
   vi.stubGlobal('fetch', fetch);
   const user = userEvent.setup();
-  render(<App />);
+  render(<MemoryRouter initialEntries={['/login']}><AuthProvider><App /></AuthProvider></MemoryRouter>);
   expect(fetch).not.toHaveBeenCalled();
   await user.type(screen.getByLabelText('Adresse email'), 'test@example.invalid');
   await user.type(screen.getByLabelText('Mot de passe'), 'test-password');
@@ -35,7 +40,7 @@ describe('Parcours React — API simulée explicitement', () => {
     const fetch = vi.fn().mockResolvedValue(json({ message: 'Refus test' }, 403));
     vi.stubGlobal('fetch', fetch);
     const user = userEvent.setup();
-    render(<App />);
+    render(<MemoryRouter initialEntries={['/login']}><AuthProvider><App /></AuthProvider></MemoryRouter>);
     expect(fetch).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText('Adresse email'), 'test@example.invalid');
     await user.type(screen.getByLabelText('Mot de passe'), 'incorrect');
@@ -50,13 +55,13 @@ describe('Parcours React — API simulée explicitement', () => {
     expect(screen.getByRole('heading', { name: 'Mes cours' })).toBeVisible();
     expect(screen.queryByRole('navigation', { name: 'Administration' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Nouveau cours/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/ne pouvons donc pas déterminer/)).toBeVisible();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Aucune inscription')).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
   it('ne donne pas l’administration à un formateur', async () => {
     await login('trainer');
-    expect(screen.getByRole('alert')).toHaveTextContent('Aucun accès administrateur');
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mes cours' })).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Administration' })).not.toBeInTheDocument();
   });
   it('charge sur clic puis combine les filtres sans nouvelle requête', async () => {
     const { user, fetch } = await login();
