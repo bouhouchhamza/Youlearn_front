@@ -21,7 +21,7 @@ export async function runBrowserChecks({ origin, password }) {
     page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text()); });
     const apiRequests = [];
     page.on('request', (req) => { if (req.url().includes('/api/')) apiRequests.push(req.url()); });
-    await page.goto('http://127.0.0.1:' + vite.httpServer.address().port);
+    await page.goto('http://127.0.0.1:' + vite.httpServer.address().port + '/login');
     await expect(page.getByRole('button', { name: /Se connecter/ })).toBeVisible();
     expect(apiRequests).toHaveLength(0);
     await mkdir('test-results', { recursive: true });
@@ -80,7 +80,7 @@ export async function runBrowserChecks({ origin, password }) {
     await signIn('learner');
     await expect(page.getByRole('heading', { name: 'Bienvenue, Test learner.' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Administration' })).toHaveCount(0);
-    await expect(page.getByText(/ne pouvons donc pas déterminer/)).toBeVisible();
+    await expect(page.getByText('Aucune inscription')).toBeVisible();
     await checkWidth();
     await page.screenshot({ path: 'test-results/learner-mobile.png', fullPage: true });
     expect(errors).toEqual([]);

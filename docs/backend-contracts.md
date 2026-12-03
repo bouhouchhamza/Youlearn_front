@@ -1,5 +1,7 @@
 # Audit API et contrats nécessaires
 
+> **Mise à jour du 3 décembre 2026 :** les affirmations de l'audit initial du 16 novembre ci-dessous sont historiques. Le backend adjacent a depuis été modifié dans son propre worktree. L'état courant des endpoints learner/trainer utilisés par le frontend est décrit dans [api-contract.md](api-contract.md). Les routes d'administration des utilisateurs et une liste admin de tous les statuts restent des candidats de backlog à confirmer.
+
 Audit du 16 novembre 2026. Sources locales : ../lms-api/docs/openapi.yaml et ../lms-api/src/{app.js,routes,controllers,models,middlewares}. Aucun PDF propre à ce brief n’a été fourni. L’OpenAPI et le code ont été comparés, le code des routes montées faisant foi.
 
 ## Contrats réels réutilisés

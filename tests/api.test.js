@@ -44,6 +44,42 @@ describe('Contrat API — réponses simulées uniquement dans les tests', () => 
     await expect(authApi.login({})).rejects.toThrow(/JWT absent/);
     await expect(authApi.profile('test-token')).rejects.toThrow(/Profil incompatible/);
   });
+  it('charge les modules du studio sur son endpoint authentifié', async () => {
+    const fetch = vi.fn().mockResolvedValue(json({ data: [] }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(createCoursesApi({ token: 'test-token' }).trainerModules('course id'))
+      .resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/trainer/courses/course%20id/modules',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-token' }) }),
+    );
+  });
+  it('envoie les téléversements en multipart sans définir Content-Type à la main', async () => {
+    const fetch = vi.fn().mockResolvedValue(json({ success: true, data: {} }));
+    vi.stubGlobal('fetch', fetch);
+    const formData = new FormData();
+    formData.append('title', 'Support');
+    await createCoursesApi({ token: 'test-token' }).uploadResource('module-1', formData);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/modules/module-1/resources/upload',
+      expect.objectContaining({
+        body: formData,
+        headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+      }),
+    );
+    expect(fetch.mock.calls[0][1].headers).not.toHaveProperty('Content-Type');
+  });
+  it('enrolls and cancels using the course enrollment contract', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json({ message: 'enrolled' }))
+      .mockResolvedValueOnce(json({ message: 'cancelled' }));
+    vi.stubGlobal('fetch', fetch);
+    const api = createCoursesApi({ token: 'test-token' });
+    await api.enroll('course-1');
+    await api.cancelEnrollment('course-1');
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/courses/course-1/enroll', expect.objectContaining({ method: 'POST' }));
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/courses/course-1/enroll', expect.objectContaining({ method: 'DELETE' }));
+  });
   it('ne traite pas une réponse arrivée après la déconnexion', async () => {
     const controller = new AbortController();
     let resolve;
