@@ -2,6 +2,16 @@
 
 The frontend base is `VITE_API_BASE_URL` (default `/api`). Authenticated calls send `Authorization: Bearer <token>` and do not send cookies. JSON writes use `application/json`; uploads send `FormData` without manually setting `Content-Type`, so the browser supplies the multipart boundary. The backend must enforce all role, ownership and enrollment checks.
 
+## Axios client
+
+The shared Axios instance is configured in `src/api/client.js`. It reads `VITE_API_BASE_URL`, uses a 15-second timeout, accepts JSON by default, and does not send cookies. Copy `.env.example` to `.env.local` to override the base URL; keep backend URLs and all secrets out of source code.
+
+The request interceptor reads `eduLearn_token` from the existing `sessionStorage` strategy and adds a Bearer header when available. API calls may pass the current session token as request metadata for flows such as profile verification before login has stored the token. The interceptor does not store or refresh credentials. The login endpoint does not receive a previously stored token.
+
+The response interceptor normalizes HTTP and network errors into `ApiError` with a safe user-facing message and status. A 401 invokes the existing session-expiration callback only for authenticated, non-public endpoints; public login/catalog requests do not expire a session. AuthProvider remains responsible for clearing session state and aborting its requests. No token refresh is attempted.
+
+`src/services/api.js` retains the existing `authApi`, `request`, and `createCoursesApi` interfaces while sending JSON and binary requests through the shared client. Resource downloads request a Blob. Uploads pass `FormData` as Axios request data and leave `Content-Type` unset so the browser/runtime can add the multipart boundary.
+
 ## Authentication and catalog
 
 | Method and path | Access | Contract used |
@@ -46,4 +56,4 @@ The frontend base is `VITE_API_BASE_URL` (default `/api`). Authenticated calls s
 
 Uploads accept PDF, MP4, JPEG, PNG and WebP files up to 5 MiB. The server validates MIME type and resource type; the file chooser applies matching client-side filters. The browser only marks an upload successful after a valid API response.
 
-The API service normalizes HTTP and network errors. 401 expires the active frontend session, 403 preserves it, and failed/invalid responses are not shown as successful writes. The draft-capable trainer modules endpoint is documented in the sibling backend's OpenAPI file.
+The API service normalizes HTTP and network errors. A 401 from an authenticated, non-public endpoint invokes session expiry; a public endpoint 401 does not. A 403 preserves the session, and failed/invalid responses are not shown as successful writes. The draft-capable trainer modules endpoint is documented in the sibling backend's OpenAPI file.
