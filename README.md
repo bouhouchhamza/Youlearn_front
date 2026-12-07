@@ -31,9 +31,9 @@ By default, Vite proxies `/api` to `http://localhost:3100`. Copy `.env.example` 
 
 ## Authentication and data flow
 
-`AuthProvider` restores the JWT from `sessionStorage` by calling `GET /api/auth/me`. Only a valid active profile creates an authenticated session. Login stores the token after both login and profile verification succeed. Logout and an expired 401 session abort requests and clear the token; a temporary profile-verification outage retains the token for a later retry. The role is always taken from the backend profile.
+`AuthProvider` restores the JWT from `sessionStorage` by calling `GET /api/auth/me`. Only a valid active profile creates an authenticated session. Login stores the token after both login and profile verification succeed. Logout and a 401 from an authenticated, non-public API request abort requests and clear the token; public endpoint 401s do not expire the session. A temporary profile-verification outage retains the token for a later retry. The role is always taken from the backend profile.
 
-`useAuth` reads the auth context. `useFetch` handles loading, error, abort-on-cleanup and refetch for read requests. Mutations remain in explicit form/button handlers. `createCoursesApi` centralizes request formatting and HTTP errors. See [docs/auth-context.md](docs/auth-context.md), [docs/hooks.md](docs/hooks.md) and [docs/api-contract.md](docs/api-contract.md).
+`useAuth` reads the auth context. `useFetch` handles loading, error, abort-on-cleanup and refetch for read requests. Mutations remain in explicit form/button handlers. API services use the shared Axios client in `src/api/client.js` for base URL, session-token headers and normalized errors; multipart uploads pass `FormData` without a manually supplied content type. See [docs/auth-context.md](docs/auth-context.md), [docs/hooks.md](docs/hooks.md) and [docs/api-contract.md](docs/api-contract.md).
 
 ## Main workflows
 

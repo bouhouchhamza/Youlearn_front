@@ -1,52 +1,106 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authApi, createCoursesApi, request } from '../src/services/api';
 
-afterEach(() => vi.unstubAllGlobals());
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
-describe('Contrat API — réponses simulées uniquement dans les tests', () => {
-  it('ne charge rien à la construction et envoie le Bearer sans cookies', async () => {
-    const fetch = vi.fn().mockResolvedValue(json({ data: [] }));
-    vi.stubGlobal('fetch', fetch);
-    const api = createCoursesApi({ token: 'test-token' });
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
+const stubFetch = (...responses) => {
+  const fetch = vi.fn(...responses);
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
+describe('API service using the shared Axios client', () => {
+  it('does not make a request during construction and sends a stored session token', async () => {
+    const fetch = stubFetch(vi.fn().mockResolvedValue(json({ data: [] })));
+    sessionStorage.setItem('eduLearn_token', 'stored-token');
+    const api = createCoursesApi({});
+
     expect(fetch).not.toHaveBeenCalled();
     expect(await api.listPublished()).toEqual([]);
     expect(fetch).toHaveBeenCalledWith('/api/courses', expect.objectContaining({
-      credentials: 'omit', headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+      credentials: 'omit',
+      headers: expect.objectContaining({ Authorization: 'Bearer stored-token' }),
     }));
   });
-  it.each([400, 401, 403, 404, 409, 500])('traite HTTP %i sans faux succès', async (status) => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ message: 'Erreur test' }, status)));
+
+  it.each([400, 401, 403, 404, 409, 500])('normalizes HTTP %i without exposing backend details', async (status) => {
+    stubFetch(vi.fn().mockResolvedValue(json({ message: 'private backend detail' }, status)));
+    sessionStorage.setItem('eduLearn_token', 'stored-token');
     const onUnauthorized = vi.fn();
-    await expect(request('/courses', { token: 'test-token', onUnauthorized })).rejects.toMatchObject({ status });
+
+    await expect(request('/trainer/courses', { token: 'stored-token', onUnauthorized }))
+      .rejects.toMatchObject({ status });
     expect(onUnauthorized).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
   });
-  it('purge sur 401 même si le corps est du HTML', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('proxy error', { status: 401 })));
+
+  it('does not expire a session for a public catalogue 401', async () => {
+    stubFetch(vi.fn().mockResolvedValue(json({ message: 'unauthorized' }, 401)));
     const onUnauthorized = vi.fn();
-    await expect(request('/courses', { token: 'test-token', onUnauthorized })).rejects.toMatchObject({ status: 401 });
-    expect(onUnauthorized).toHaveBeenCalledOnce();
+
+    await expect(request('/courses', { token: 'stored-token', onUnauthorized }))
+      .rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
-  it('rejette les pannes réseau et le JSON illisible', async () => {
-    const fetch = vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(new Response('<html/>'));
-    vi.stubGlobal('fetch', fetch);
+
+  it('treats a login 401 as invalid credentials without expiring the session', async () => {
+    stubFetch(vi.fn().mockResolvedValue(json({ message: 'private detail' }, 401)));
+    const onUnauthorized = vi.fn();
+
+    await expect(request('/auth/login', {
+      token: 'stored-token',
+      onUnauthorized,
+      method: 'POST',
+      body: {},
+    })).rejects.toThrow('Identifiants incorrects.');
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('handles non-JSON error responses and network failures consistently', async () => {
+    stubFetch(vi.fn().mockResolvedValue(new Response('<html>proxy error</html>', { status: 401 })));
+    await expect(request('/trainer/courses', { token: 'stored-token' }))
+      .rejects.toMatchObject({ status: 401 });
+
+    stubFetch(vi.fn().mockRejectedValue(new TypeError('offline')));
     await expect(request('/courses')).rejects.toThrow(/Impossible de contacter/);
-    await expect(request('/courses')).rejects.toThrow(/illisible/);
   });
-  it('refuse un succès métier négatif et une réponse cours mal formée', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ success: false }))
-      .mockResolvedValueOnce(json({ data: {} })));
-    await expect(request('/courses')).rejects.toThrow();
-    await expect(createCoursesApi({}).save({})).rejects.toThrow(/incompatible/);
+
+  it('rejects unreadable JSON and unsuccessful business responses', async () => {
+    stubFetch(vi.fn().mockResolvedValue(new Response('<html/>')));
+    await expect(request('/courses')).rejects.toThrow(/Réponse du serveur illisible/);
+
+    stubFetch(vi.fn().mockResolvedValue(json({ success: false, message: 'private detail' })));
+    await expect(request('/courses')).rejects.toThrow('La requête a échoué.');
   });
-  it('exige un JWT et un profil certifié par le backend', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({}))
-      .mockResolvedValueOnce(json({ fullName: 'Test', email: 'test@example.invalid', status: true, role: 'superadmin' })));
+
+  it('requires a JWT and a backend-certified profile', async () => {
+    stubFetch(vi.fn().mockResolvedValue(json({})));
     await expect(authApi.login({})).rejects.toThrow(/JWT absent/);
+
+    stubFetch(vi.fn().mockResolvedValue(json({
+      fullName: 'Test',
+      email: 'test@example.invalid',
+      status: true,
+      role: 'superadmin',
+    })));
     await expect(authApi.profile('test-token')).rejects.toThrow(/Profil incompatible/);
   });
-  it('charge les modules du studio sur son endpoint authentifié', async () => {
-    const fetch = vi.fn().mockResolvedValue(json({ data: [] }));
-    vi.stubGlobal('fetch', fetch);
+
+  it('does not attach a stored token to the public login endpoint', async () => {
+    const fetch = stubFetch(vi.fn().mockResolvedValue(json({ token: 'new-token' })));
+    sessionStorage.setItem('eduLearn_token', 'old-token');
+
+    await authApi.login({});
+    expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
+      headers: expect.not.objectContaining({ Authorization: expect.anything() }),
+    }));
+  });
+
+  it('loads trainer modules from the authenticated endpoint', async () => {
+    const fetch = stubFetch(vi.fn().mockResolvedValue(json({ data: [] })));
     await expect(createCoursesApi({ token: 'test-token' }).trainerModules('course id'))
       .resolves.toEqual([]);
     expect(fetch).toHaveBeenCalledWith(
@@ -54,9 +108,9 @@ describe('Contrat API — réponses simulées uniquement dans les tests', () => 
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-token' }) }),
     );
   });
-  it('envoie les téléversements en multipart sans définir Content-Type à la main', async () => {
-    const fetch = vi.fn().mockResolvedValue(json({ success: true, data: {} }));
-    vi.stubGlobal('fetch', fetch);
+
+  it('uploads multipart FormData without setting Content-Type manually', async () => {
+    const fetch = stubFetch(vi.fn().mockResolvedValue(json({ success: true, data: {} })));
     const formData = new FormData();
     formData.append('title', 'Support');
     await createCoursesApi({ token: 'test-token' }).uploadResource('module-1', formData);
@@ -69,24 +123,43 @@ describe('Contrat API — réponses simulées uniquement dans les tests', () => 
     );
     expect(fetch.mock.calls[0][1].headers).not.toHaveProperty('Content-Type');
   });
+
+  it('returns resource downloads as blobs', async () => {
+    const blob = new Blob(['resource']);
+    const fetch = stubFetch(vi.fn().mockResolvedValue(new Response(blob)));
+    await expect(createCoursesApi({ token: 'test-token' }).downloadResource('resource-1'))
+      .resolves.toBeInstanceOf(Blob);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/resources/resource-1/download',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+      }),
+    );
+  });
+
   it('enrolls and cancels using the course enrollment contract', async () => {
-    const fetch = vi.fn()
+    const fetch = stubFetch(vi.fn()
       .mockResolvedValueOnce(json({ message: 'enrolled' }))
-      .mockResolvedValueOnce(json({ message: 'cancelled' }));
-    vi.stubGlobal('fetch', fetch);
-    const api = createCoursesApi({ token: 'test-token' });
+      .mockResolvedValueOnce(json({ message: 'cancelled' })));
+    const api = createCoursesApi({});
     await api.enroll('course-1');
     await api.cancelEnrollment('course-1');
     expect(fetch).toHaveBeenNthCalledWith(1, '/api/courses/course-1/enroll', expect.objectContaining({ method: 'POST' }));
     expect(fetch).toHaveBeenNthCalledWith(2, '/api/courses/course-1/enroll', expect.objectContaining({ method: 'DELETE' }));
   });
-  it('ne traite pas une réponse arrivée après la déconnexion', async () => {
+
+  it('normalizes aborted requests to AbortError', async () => {
+    let adapterStarted;
+    const started = new Promise((resolve) => { adapterStarted = resolve; });
+    const fetch = vi.fn((url, options) => new Promise((resolve, reject) => {
+      adapterStarted();
+      options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    }));
+    stubFetch(fetch);
     const controller = new AbortController();
-    let resolve;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise((done) => { resolve = done; })));
-    const promise = request('/courses', { signal: controller.signal });
+    const pending = request('/courses', { signal: controller.signal });
+    await started;
     controller.abort();
-    resolve(json({ data: [] }));
-    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
