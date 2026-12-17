@@ -125,7 +125,7 @@ describe('Parcours React — API simulée explicitement', () => {
     expect(await screen.findByText('Cours dépublié.')).toBeVisible();
     expect(screen.getByRole('article')).toHaveTextContent('Brouillon');
   });
-  it('conserve la session après 403 et la purge après 401', async () => {
+  it('conserve la session après 403 et après un 401 sur le catalogue public', async () => {
     const { user, fetch } = await login();
     fetch.mockResolvedValueOnce(json({ message: 'Forbidden' }, 403));
     await user.click(screen.getByRole('button', { name: 'Charger les cours' }));
@@ -133,9 +133,9 @@ describe('Parcours React — API simulée explicitement', () => {
     expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
     fetch.mockResolvedValueOnce(json({ message: 'Expired' }, 401));
     await user.click(screen.getByRole('button', { name: 'Charger les cours' }));
-    expect(await screen.findByRole('button', { name: /Se connecter/ })).toBeVisible();
-    expect(screen.getByRole('alert')).toHaveTextContent('Session expirée');
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Authentification requise');
+    expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+    expect(screen.getByRole('navigation', { name: 'Administration' })).toBeVisible();
   });
   it('efface les données de session et ignore une requête encore en vol au logout', async () => {
     const { user, fetch } = await login();

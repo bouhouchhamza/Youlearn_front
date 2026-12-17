@@ -1,43 +1,36 @@
-const API_BASE = (import.meta.env?.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+import axios from 'axios';
+import { apiClient } from '../api/client.js';
+import { ApiError, httpErrorMessages } from '../api/errors.js';
 
-const messages = {
-  400: 'Données invalides. Vérifiez votre saisie.',
-  401: 'Session expirée ou invalide. Reconnectez-vous.',
-  403: 'Accès refusé. Votre compte ne dispose pas de cette autorisation.',
-  404: 'La ressource demandée est introuvable.',
-  409: 'Conflit : ces données existent déjà ou ont changé.',
-  500: 'Erreur du serveur. Réessayez plus tard.',
-};
-export class ApiError extends Error {
-  constructor(message, status = 0) { super(message); this.name = 'ApiError'; this.status = status; }
+export { ApiError } from '../api/errors.js';
+
+function normalizeCancellation(error, signal) {
+  if (axios.isCancel(error) || signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+  throw error;
 }
-export async function request(path, { token, signal, onUnauthorized, method = 'GET', body, formData = false } = {}) {
+
+export async function request(path, { token, signal, onUnauthorized, method = 'GET', body } = {}) {
   let response;
   try {
-    response = await fetch(API_BASE + path, {
-      method, signal, credentials: 'omit',
-      headers: { Accept: 'application/json',
-        ...(!formData && body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-      ...(body !== undefined ? { body: formData ? body : JSON.stringify(body) } : {}),
+    response = await apiClient.request({
+      url: path,
+      method,
+      signal,
+      data: body,
+      authToken: token,
+      onUnauthorized,
     });
   } catch (error) {
-    if (signal?.aborted || error.name === 'AbortError') throw error;
-    throw new ApiError('Impossible de contacter le serveur. Vérifiez la connexion et réessayez.');
+    normalizeCancellation(error, signal);
   }
   signal?.throwIfAborted();
-  if (response.status === 401 && token) onUnauthorized?.();
-  let data;
-  try { data = await response.json(); }
-  catch {
-    if (!response.ok) throw new ApiError(messages[response.status] || 'La requête a échoué.', response.status);
+  const data = response.data;
+  if (typeof data === 'string') {
     throw new ApiError('Réponse du serveur illisible. Aucun succès ne peut être confirmé.', response.status);
   }
-  signal?.throwIfAborted();
-  if (!response.ok || data?.success === false) {
-    throw new ApiError((messages[response.status] || 'La requête a échoué.') +
-      (typeof data?.message === 'string' ? ' ' + data.message : ''), response.status);
-  }
+  if (data?.success === false) throw new ApiError('La requête a échoué.', response.status);
   return data;
 }
 function courseResponse(data) {
@@ -60,7 +53,7 @@ export const authApi = {
         typeof profile.status !== 'boolean' || !['admin', 'learner', 'trainer'].includes(profile.role)) {
       throw new ApiError('Profil incompatible avec le contrat API.');
     }
-    if (!profile.status) throw new ApiError(messages[403], 403);
+    if (!profile.status)     throw new ApiError(httpErrorMessages[403], 403);
     return profile;
   },
 };
@@ -98,21 +91,21 @@ export function createCoursesApi(options) {
     async downloadResource(resourceId) {
       let response;
       try {
-        response = await fetch(API_BASE + '/resources/' + encodeURIComponent(resourceId) + '/download', {
-          headers: {
-            Accept: '*/*',
-            ...(options.token ? { Authorization: 'Bearer ' + options.token } : {}),
-          },
+        response = await apiClient.request({
+          url: '/resources/' + encodeURIComponent(resourceId) + '/download',
+          method: 'GET',
+          responseType: 'blob',
+          headers: { Accept: '*/*' },
           signal: options.signal,
+          authToken: options.token,
+          onUnauthorized: options.onUnauthorized,
+          errorMessage: 'Impossible de télécharger cette ressource.',
         });
       } catch (error) {
-        if (options.signal?.aborted || error.name === 'AbortError') throw error;
-        throw new ApiError('Impossible de contacter le serveur. Vérifiez la connexion et réessayez.');
+        normalizeCancellation(error, options.signal);
       }
       options.signal?.throwIfAborted();
-      if (response.status === 401 && options.token) options.onUnauthorized?.();
-      if (!response.ok) throw new ApiError('Impossible de télécharger cette ressource.', response.status);
-      return response.blob();
+      return response.data;
     },
     async enroll(courseId) {
       return request('/courses/' + encodeURIComponent(courseId) + '/enroll', { ...options, method: 'POST' });
